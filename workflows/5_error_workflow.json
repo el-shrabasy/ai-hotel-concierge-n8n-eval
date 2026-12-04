@@ -1,0 +1,56 @@
+{
+  "id": "WoE1rwxt51wligHN",
+  "name": "5 - Error Workflow (AI Hotel Concierge)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "err-note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 40],
+      "parameters": {
+        "color": 3,
+        "content": "## Workflow 5: Error Workflow (AI Hotel Concierge)\nTriggered automatically via `settings.errorWorkflow` on any failure in Workflows 1–4.\n- Formats workflow name, failed node, execution ID, and error message\n- Sends immediate alert to owner via Telegram (configured channel; swap for Slack if Slack OAuth is added)",
+        "height": 240,
+        "width": 680
+      }
+    },
+    {
+      "id": "err-trig",
+      "name": "On Any Workflow Error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [100, 320],
+      "parameters": {}
+    },
+    {
+      "id": "err-code",
+      "name": "Format Error Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [340, 320],
+      "parameters": {
+        "jsCode": "const item = $input.first()?.json || {};\nconst wf = item.workflow || {};\nconst exec = item.execution || {};\nconst err = exec.error || {};\n\nconst workflowName = wf.name || 'Unknown Workflow';\nconst workflowId = wf.id || 'unknown';\nconst failedNode = exec.lastNodeExecuted || 'Unknown Node';\nconst executionId = exec.id || 'unknown';\nconst executionUrl = exec.url || `https://18.212.161.38.sslip.io/workflow/${workflowId}/executions/${executionId}`;\nconst errorMessage = String(err.message || err.description || 'Unknown error').slice(0, 500);\n\nconst alertText = [\n  `⚠️ ${workflowName} failed`,\n  `Node: ${failedNode}`,\n  `Execution: #${executionId} | Owner: @ah5735776`,\n  `Error: ${errorMessage}`,\n  `Link: ${executionUrl}`\n].join('\\n');\n\nreturn [{\n  json: {\n    timestamp: new Date().toISOString(),\n    workflow_id: workflowId,\n    workflow_name: workflowName,\n    failed_node: failedNode,\n    execution_id: executionId,\n    error_message: errorMessage,\n    alert_text: alertText\n  }\n}];"
+      }
+    },
+    {
+      "id": "err-tg",
+      "name": "Send Alert (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [580, 320],
+      "parameters": {
+        "additionalFields": { "appendAttribution": false },
+        "chatId": "1304860675",
+        "text": "={{ $json.alert_text }}"
+      },
+      "credentials": { "telegramApi": { "id": "QhrSaYhPbiOluFd5", "name": "Telegram account" } }
+    }
+  ],
+  "connections": {
+    "Format Error Alert": { "main": [[{ "index": 0, "node": "Send Alert (Telegram)", "type": "main" }]] },
+    "On Any Workflow Error": { "main": [[{ "index": 0, "node": "Format Error Alert", "type": "main" }]] }
+  },
+  "settings": { "executionOrder": "v1", "availableInMCP": true }
+}

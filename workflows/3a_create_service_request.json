@@ -1,0 +1,410 @@
+{
+  "id": "YXcAUpOS7sFFT868",
+  "name": "3a - Sub-workflow: Create Service Request",
+  "description": null,
+  "active": true,
+  "activeVersionId": "247219e9-df32-4742-aa46-4ab38e66e9e4",
+  "createdAt": "2026-12-03T23:47:53.990Z",
+  "updatedAt": "2026-12-03T23:56:55.947Z",
+  "isArchived": false,
+  "versionId": "247219e9-df32-4742-aa46-4ab38e66e9e4",
+  "versionCounter": 2,
+  "sourceWorkflowId": null,
+  "triggerCount": 0,
+  "nodes": [
+    {
+      "id": "sr-trig",
+      "name": "Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        100,
+        240
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "room",
+              "type": "string"
+            },
+            {
+              "name": "type",
+              "type": "string"
+            },
+            {
+              "name": "details",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sr-val",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        240
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first()?.json || {};\nconst rawRoom = String(input.room || '').trim();\nconst rawType = String(input.type || '').trim().toLowerCase();\nconst details = String(input.details || '').trim();\n\nconst roomNum = parseInt(rawRoom.replace(/\\D/g, ''), 10);\nconst floor = Math.floor(roomNum / 100);\nconst unit = roomNum % 100;\nconst validRoom = !isNaN(roomNum) && floor >= 1 && floor <= 5 && unit >= 1 && unit <= 20;\n\nconst typeMap = {\n  towel: 'towels', towels: 'towels',\n  clean: 'cleaning', cleaning: 'cleaning', housekeeping: 'cleaning',\n  repair: 'repairs', repairs: 'repairs', ac: 'repairs', maintenance: 'repairs', fix: 'repairs',\n  amenities: 'amenities', amenity: 'amenities',\n  room_service: 'room_service', food: 'room_service',\n  laundry: 'laundry'\n};\nconst normalizedType = typeMap[rawType] || '';\nconst validType = Boolean(normalizedType);\n\nif (!validRoom) {\n  return [{ json: { valid: false, room: rawRoom, type: rawType, details, reason: `Invalid room number \"${rawRoom}\". Valid rooms are 101-120, 201-220, 301-320, 401-420, 501-520.` } }];\n}\nif (!validType) {\n  return [{ json: { valid: false, room: String(roomNum), type: rawType, details, reason: `Invalid request type \"${rawType}\". Allowed types: towels, cleaning, repairs, amenities, room_service, laundry.` } }];\n}\nreturn [{ json: { valid: true, room: String(roomNum), type: normalizedType, details: details || normalizedType, reason: '' } }];"
+      }
+    },
+    {
+      "id": "sr-if1",
+      "name": "IF Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        500,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sr-ret-inv",
+      "name": "Return Invalid",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        420
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first()?.json || {};\nreturn [{ json: { error: true, ticket_id: null, message: d.reason || 'Invalid service request.' } }];"
+      }
+    },
+    {
+      "id": "sr-read",
+      "name": "Read Open Tickets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [
+        720,
+        160
+      ],
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1GgDFFwU4ouTKCqySKl0e9kdywO-BAXv4sxPH_NG4-gs"
+        },
+        "operation": "read",
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ServiceRequests"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "dawjxk1WcDheKNDY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "sr-idem",
+      "name": "Idempotency & Ticket ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const req = $('Validate Input').first().json;\nconst rows = $input.all().map(i => i.json).filter(r => r && r.ticket_id);\n\nconst existing = rows.find(r =>\n  String(r.room) === String(req.room) &&\n  String(r.type) === String(req.type) &&\n  String(r.status || '').toUpperCase() === 'OPEN'\n);\n\nif (existing) {\n  return [{\n    json: {\n      is_new: false,\n      ticket_id: existing.ticket_id,\n      room: req.room,\n      type: req.type,\n      details: req.details,\n      status: 'OPEN'\n    }\n  }];\n}\n\nconst ticketId = 'HK-' + (1042 + rows.length);\nreturn [{\n  json: {\n    is_new: true,\n    ticket_id: ticketId,\n    timestamp: new Date().toISOString(),\n    room: req.room,\n    type: req.type,\n    details: req.details,\n    status: 'OPEN'\n  }\n}];"
+      }
+    },
+    {
+      "id": "sr-if2",
+      "name": "IF New Ticket?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.is_new }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              },
+              "rightValue": ""
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "sr-append",
+      "name": "Append Request Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "onError": "continueRegularOutput",
+      "position": [
+        1340,
+        80
+      ],
+      "parameters": {
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": [],
+          "value": {}
+        },
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1GgDFFwU4ouTKCqySKl0e9kdywO-BAXv4sxPH_NG4-gs"
+        },
+        "operation": "append",
+        "options": {},
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "ServiceRequests"
+        }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "dawjxk1WcDheKNDY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "id": "sr-tg",
+      "name": "Notify Housekeeping (Telegram)",
+      "webhookId": "a2ea4527-fe22-4eff-9543-b9c6f04d684d",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        80
+      ],
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "1304860675",
+        "text": "=🛎️ Housekeeping Request #{{ $('Idempotency & Ticket ID').item.json.ticket_id }}\nRoom: {{ $('Idempotency & Ticket ID').item.json.room }}\nType: {{ $('Idempotency & Ticket ID').item.json.type }}\nDetails: {{ $('Idempotency & Ticket ID').item.json.details }}"
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "QhrSaYhPbiOluFd5",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "id": "sr-ret-ok",
+      "name": "Return Ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        80
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Idempotency & Ticket ID').first().json;\nreturn [{ json: { ticket_id: d.ticket_id, status: 'created', room: d.room, type: d.type, details: d.details } }];"
+      }
+    },
+    {
+      "id": "sr-ret-dup",
+      "name": "Return Duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Idempotency & Ticket ID').first().json;\nreturn [{ json: { ticket_id: d.ticket_id, status: 'already_open', room: d.room, type: d.type, message: `Ticket ${d.ticket_id} is already open for this request.` } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Append Request Log": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Notify Housekeeping (Telegram)",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "IF New Ticket?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Append Request Log",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return Duplicate",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "IF Valid?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Read Open Tickets",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Return Invalid",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Idempotency & Ticket ID": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "IF New Ticket?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Notify Housekeeping (Telegram)": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Return Ticket",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Read Open Tickets": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Idempotency & Ticket ID",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sub-workflow Trigger": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Validate Input",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "IF Valid?",
+            "type": "main"
+          }
+        ]
+      ]
+    }
+  },
+  "nodeGroups": [],
+  "settings": {
+    "errorWorkflow": "WoE1rwxt51wligHN",
+    "executionOrder": "v1",
+    "availableInMCP": true
+  },
+  "staticData": null,
+  "pinData": null,
+  "meta": null,
+  "tags": [],
+  "shared": [
+    {
+      "role": "workflow:owner",
+      "workflowId": "YXcAUpOS7sFFT868",
+      "projectId": "4mW1pLwJhgDqWVym",
+      "project": {
+        "id": "4mW1pLwJhgDqWVym",
+        "name": "Ahmed Hamed <ah5735776@gmail.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "a6a09175-2c7a-4fc7-a950-df5ae99eb460",
+        "createdAt": "2026-08-30T22:38:50.026Z",
+        "updatedAt": "2026-08-30T22:42:01.294Z"
+      },
+      "createdAt": "2026-12-03T23:47:53.993Z",
+      "updatedAt": "2026-12-03T23:47:53.993Z"
+    }
+  ],
+  "parentFolder": {
+    "id": "dBAQNhLjad0FO5ny",
+    "name": "AI Hotel Concierge (Capstone)",
+    "parentFolderId": null,
+    "createdAt": "2026-12-03T23:44:14.622Z",
+    "updatedAt": "2026-12-03T23:44:14.622Z"
+  }
+}

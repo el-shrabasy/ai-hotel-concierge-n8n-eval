@@ -1,0 +1,112 @@
+{
+  "id": "3tftIi9NDstwpn2G",
+  "name": "2 - Knowledge Ingestion (AI Hotel Concierge)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "ing-wh",
+      "name": "Ingest Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [100, 320],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ingest-hotel-kb-2026",
+        "responseMode": "lastNode"
+      }
+    },
+    {
+      "id": "ing-vs",
+      "name": "Insert Data to Vector Store",
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreInMemory",
+      "typeVersion": 1.2,
+      "position": [560, 240],
+      "parameters": {
+        "memoryKey": { "__rl": true, "mode": "list", "value": "hotel_knowledge_store" },
+        "mode": "insert"
+      }
+    },
+    {
+      "id": "ing-loader",
+      "name": "Default Data Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [720, 440],
+      "parameters": { "dataType": "binary", "options": {} }
+    },
+    {
+      "id": "ing-split",
+      "name": "Recursive Character Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [720, 620],
+      "parameters": { "chunkOverlap": 100, "chunkSize": 800 }
+    },
+    {
+      "id": "ing-emb",
+      "name": "Embeddings Google Gemini",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsGoogleGemini",
+      "typeVersion": 1,
+      "position": [460, 440],
+      "parameters": {},
+      "credentials": {
+        "googlePalmApi": { "id": "CXV7QmVpEphy8A53", "name": "Google Gemini(PaLM) Api account 2" }
+      }
+    },
+    {
+      "id": "ing-prep",
+      "name": "Prepare Binary Docs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 320],
+      "parameters": {
+        "jsCode": "const body = $input.first()?.json?.body || $input.first()?.json || {};\nconst docs = Array.isArray(body.docs) ? body.docs : [];\nconst out = [];\nfor (const d of docs) {\n  const bin = await this.helpers.prepareBinaryData(Buffer.from(String(d.content || ''), 'utf8'), String(d.filename || 'doc.md'), 'text/markdown');\n  out.push({ json: { filename: d.filename, source: d.filename }, binary: { data: bin } });\n}\nreturn out;"
+      }
+    },
+    {
+      "id": "ing-sched",
+      "name": "Nightly 02:00 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [100, 120],
+      "parameters": {
+        "rule": { "interval": [{ "expression": "0 2 * * *", "field": "cronExpression" }] }
+      }
+    },
+    {
+      "id": "ing-gd-search",
+      "name": "Google Drive: Search Hotel Docs",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "onError": "continueRegularOutput",
+      "position": [320, 120],
+      "parameters": { "filter": {}, "options": {}, "queryString": "Hotel", "resource": "fileFolder", "returnAll": false },
+      "credentials": {
+        "googleDriveOAuth2Api": { "id": "jdMFYFiByqOcQmU8", "name": "Google Drive account" }
+      }
+    },
+    {
+      "id": "ing-gd-dl",
+      "name": "Google Drive: Download Doc",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "onError": "continueRegularOutput",
+      "position": [520, 120],
+      "parameters": { "fileId": { "__rl": true, "mode": "id", "value": "={{ $json.id }}" }, "operation": "download", "options": {} },
+      "credentials": {
+        "googleDriveOAuth2Api": { "id": "jdMFYFiByqOcQmU8", "name": "Google Drive account" }
+      }
+    }
+  ],
+  "connections": {
+    "Default Data Loader": { "ai_document": [[{ "node": "Insert Data to Vector Store", "type": "ai_document", "index": 0 }]] },
+    "Recursive Character Text Splitter": { "ai_textSplitter": [[{ "node": "Default Data Loader", "type": "ai_textSplitter", "index": 0 }]] },
+    "Embeddings Google Gemini": { "ai_embedding": [[{ "node": "Insert Data to Vector Store", "type": "ai_embedding", "index": 0 }]] },
+    "Ingest Webhook": { "main": [[{ "node": "Prepare Binary Docs", "type": "main", "index": 0 }]] },
+    "Prepare Binary Docs": { "main": [[{ "node": "Insert Data to Vector Store", "type": "main", "index": 0 }]] },
+    "Nightly 02:00 Trigger": { "main": [[{ "node": "Google Drive: Search Hotel Docs", "type": "main", "index": 0 }]] },
+    "Google Drive: Search Hotel Docs": { "main": [[{ "node": "Google Drive: Download Doc", "type": "main", "index": 0 }]] },
+    "Google Drive: Download Doc": { "main": [[{ "node": "Insert Data to Vector Store", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "errorWorkflow": "WoE1rwxt51wligHN", "executionOrder": "v1", "availableInMCP": true }
+}

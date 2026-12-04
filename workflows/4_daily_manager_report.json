@@ -1,0 +1,124 @@
+{
+  "id": "fiqwEQKJ4aIjy5It",
+  "name": "4 - Daily Manager Report (AI Hotel Concierge)",
+  "active": true,
+  "nodes": [
+    {
+      "id": "dmr-sched",
+      "name": "Daily 0800 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [100, 240],
+      "parameters": {
+        "rule": { "interval": [{ "expression": "0 8 * * *", "field": "cronExpression" }] }
+      }
+    },
+    {
+      "id": "dmr-sr",
+      "name": "Read ServiceRequests",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [320, 240],
+      "parameters": {
+        "documentId": { "__rl": true, "mode": "id", "value": "1GgDFFwU4ouTKCqySKl0e9kdywO-BAXv4sxPH_NG4-gs" },
+        "operation": "read",
+        "options": {},
+        "sheetName": { "__rl": true, "mode": "name", "value": "ServiceRequests" }
+      },
+      "credentials": { "googleSheetsOAuth2Api": { "id": "dawjxk1WcDheKNDY", "name": "Google Sheets account" } }
+    },
+    {
+      "id": "dmr-esc",
+      "name": "Read Escalations",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [540, 240],
+      "parameters": {
+        "documentId": { "__rl": true, "mode": "id", "value": "1GgDFFwU4ouTKCqySKl0e9kdywO-BAXv4sxPH_NG4-gs" },
+        "operation": "read",
+        "options": {},
+        "sheetName": { "__rl": true, "mode": "name", "value": "Escalations" }
+      },
+      "credentials": { "googleSheetsOAuth2Api": { "id": "dawjxk1WcDheKNDY", "name": "Google Sheets account" } }
+    },
+    {
+      "id": "dmr-chat",
+      "name": "Read ChatLogs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "position": [760, 240],
+      "parameters": {
+        "documentId": { "__rl": true, "mode": "id", "value": "1GgDFFwU4ouTKCqySKl0e9kdywO-BAXv4sxPH_NG4-gs" },
+        "operation": "read",
+        "options": {},
+        "sheetName": { "__rl": true, "mode": "name", "value": "ChatLogs" }
+      },
+      "credentials": { "googleSheetsOAuth2Api": { "id": "dawjxk1WcDheKNDY", "name": "Google Sheets account" } }
+    },
+    {
+      "id": "dmr-agg",
+      "name": "Aggregate Daily Metrics",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 240],
+      "parameters": {
+        "jsCode": "const requests = $('Read ServiceRequests').all().map(i => i.json).filter(r => r && r.ticket_id);\nconst escalations = $('Read Escalations').all().map(i => i.json).filter(r => r && r.escalation_id);\nconst chats = $('Read ChatLogs').all().map(i => i.json).filter(r => r && r.user_message);\n\nconst topicCounts = {};\nfor (const r of requests) {\n  const t = r.type || 'other';\n  topicCounts[t] = (topicCounts[t] || 0) + 1;\n}\nconst topTopic = Object.entries(topicCounts).sort((a, b) => b[1] - a[1])[0] || ['none', 0];\n\nreturn [{\n  json: {\n    date: new Date().toISOString().slice(0, 10),\n    total_chats: chats.length,\n    total_requests: requests.length,\n    total_escalations: escalations.length,\n    top_request_type: `${topTopic[0]} (${topTopic[1]})`,\n    recent_requests: requests.slice(-10),\n    recent_escalations: escalations.slice(-5)\n  }\n}];"
+      }
+    },
+    {
+      "id": "dmr-ai",
+      "name": "AI Report Writer",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [1200, 240],
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a hotel operations analyst. Write a concise, executive Daily Manager Report email summarizing yesterday's AI Concierge activity: total chats, service requests, top request type, escalations, and any notable issues. Keep it crisp and actionable."
+        },
+        "promptType": "define",
+        "text": "=Generate the Daily Hotel Concierge Report from these metrics:\n{{ JSON.stringify($json, null, 2) }}"
+      }
+    },
+    {
+      "id": "dmr-llm",
+      "name": "Google Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [1200, 440],
+      "parameters": { "modelName": "models/gemini-3.5-flash-lite", "options": {} },
+      "credentials": { "googlePalmApi": { "id": "CXV7QmVpEphy8A53", "name": "Google Gemini(PaLM) Api account 2" } }
+    },
+    {
+      "id": "dmr-gmail",
+      "name": "Send Manager Report (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1440, 240],
+      "parameters": {
+        "emailType": "text",
+        "message": "={{ $json.output }}",
+        "options": {},
+        "resource": "message",
+        "sendTo": "ah5735776@gmail.com",
+        "subject": "=Daily AI Hotel Concierge Report - {{ $('Aggregate Daily Metrics').first().json.date }}"
+      },
+      "credentials": { "gmailOAuth2": { "id": "ZxMTKFdGri3HMrlV", "name": "Gmail account" } }
+    }
+  ],
+  "connections": {
+    "Daily 0800 Trigger": { "main": [[{ "index": 0, "node": "Read ServiceRequests", "type": "main" }]] },
+    "Read ServiceRequests": { "main": [[{ "node": "Read Escalations", "type": "main", "index": 0 }]] },
+    "Read Escalations": { "main": [[{ "node": "Read ChatLogs", "type": "main", "index": 0 }]] },
+    "Read ChatLogs": { "main": [[{ "node": "Aggregate Daily Metrics", "type": "main", "index": 0 }]] },
+    "Aggregate Daily Metrics": { "main": [[{ "node": "AI Report Writer", "type": "main", "index": 0 }]] },
+    "Google Gemini Chat Model": { "ai_languageModel": [[{ "node": "AI Report Writer", "type": "ai_languageModel", "index": 0 }]] },
+    "AI Report Writer": { "main": [[{ "node": "Send Manager Report (Gmail)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "errorWorkflow": "WoE1rwxt51wligHN", "executionOrder": "v1", "availableInMCP": true }
+}

@@ -1,0 +1,84 @@
+{
+  "id": "BDMRn3tChDQBb0yQ",
+  "name": "3b - Sub-workflow: Escalate to Human",
+  "active": true,
+  "nodes": [
+    {
+      "id": "esc-trig",
+      "name": "Sub-workflow Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [100, 240],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            { "name": "guest_message", "type": "string" },
+            { "name": "reason", "type": "string" },
+            { "name": "room", "type": "string" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "esc-code",
+      "name": "Format Escalation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [320, 240],
+      "parameters": {
+        "jsCode": "const input = $input.first()?.json || {};\nconst escId = 'ESC-' + Math.floor(1000 + Math.random() * 9000);\nconst timestamp = new Date().toISOString();\nconst room = String(input.room || 'Unspecified');\nconst reason = String(input.reason || 'Guest request requires human assistance');\nconst guestMessage = String(input.guest_message || '');\n\nreturn [{\n  json: {\n    escalation_id: escId,\n    timestamp,\n    room,\n    reason,\n    guest_message: guestMessage,\n    status: 'ESCALATED'\n  }\n}];"
+      }
+    },
+    {
+      "id": "esc-sheet",
+      "name": "Log Escalation to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "onError": "continueRegularOutput",
+      "position": [540, 240],
+      "parameters": {
+        "columns": { "mappingMode": "autoMapInputData", "matchingColumns": [], "schema": [], "value": {} },
+        "documentId": { "__rl": true, "mode": "id", "value": "1GgDFFwU4ouTKCqySKl0e9kdywO-BAXv4sxPH_NG4-gs" },
+        "operation": "append",
+        "options": {},
+        "sheetName": { "__rl": true, "mode": "name", "value": "Escalations" }
+      },
+      "credentials": {
+        "googleSheetsOAuth2Api": { "id": "dawjxk1WcDheKNDY", "name": "Google Sheets account" }
+      }
+    },
+    {
+      "id": "esc-tg",
+      "name": "Notify Staff (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [760, 240],
+      "parameters": {
+        "additionalFields": { "appendAttribution": false },
+        "chatId": "1304860675",
+        "text": "=🚨 Escalation {{ $('Format Escalation').item.json.escalation_id }}\nRoom: {{ $('Format Escalation').item.json.room }}\nReason: {{ $('Format Escalation').item.json.reason }}\nGuest Message: {{ $('Format Escalation').item.json.guest_message }}"
+      },
+      "credentials": {
+        "telegramApi": { "id": "QhrSaYhPbiOluFd5", "name": "Telegram account" }
+      }
+    },
+    {
+      "id": "esc-ret",
+      "name": "Return Escalation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 240],
+      "parameters": {
+        "jsCode": "const d = $('Format Escalation').first().json;\nreturn [{\n  json: {\n    escalation_id: d.escalation_id,\n    status: 'escalated_to_human',\n    message: 'Your request has been escalated to our Front Desk / Duty Manager team. A staff member will follow up with you shortly.'\n  }\n}];"
+      }
+    }
+  ],
+  "connections": {
+    "Format Escalation": { "main": [[{ "index": 0, "node": "Log Escalation to Sheet", "type": "main" }]] },
+    "Log Escalation to Sheet": { "main": [[{ "index": 0, "node": "Notify Staff (Telegram)", "type": "main" }]] },
+    "Notify Staff (Telegram)": { "main": [[{ "index": 0, "node": "Return Escalation", "type": "main" }]] },
+    "Sub-workflow Trigger": { "main": [[{ "index": 0, "node": "Format Escalation", "type": "main" }]] }
+  },
+  "settings": { "errorWorkflow": "WoE1rwxt51wligHN", "executionOrder": "v1", "availableInMCP": true }
+}
